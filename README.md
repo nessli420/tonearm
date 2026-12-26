@@ -39,13 +39,21 @@ youtube.comments(videoId, language = "de")          // page by page, null when t
 youtube.details(videoId)                            // description, date and the largest picture
 ```
 
+`SoundCloud` can ask as someone who signed in, and then gets the songs their subscription plays in full. Give it their oauth token, or null for a guest:
+
+```kotlin
+val soundcloud = SoundCloud(okHttpClient, account = { signedInToken })
+```
+
+The token is only sent to SoundCloud's own api and never kept. Pass your own list of sources to `Tonearm` to use it there.
+
 If a link is turned away while playing, call `tonearm.refused(source, id)` and look the song up again. `tonearm.opens(stream)` tells beforehand whether a link plays.
 
 ## What it leaves out
 
-- Songs that are only given out encrypted, which on SoundCloud are many of the major labels', and songs behind a subscription. It never works around either.
-- YouTube videos that need an account, such as those with an age limit.
-- Playlists and accounts.
+- Songs that are only given out encrypted, which on SoundCloud are many of the major labels', and songs behind a subscription the account doesn't have. It never works around either.
+- YouTube videos that need an account, such as those with an age limit. YouTube answers a signed-in request with links that only its player script can unlock.
+- Playlists, and signing in: getting an account's token is up to the app.
 
 Apart from Audius, the sources have no public api for this. They can change at any time, and a lookup then fails with `UNREADABLE` or `REFUSED` until the library is updated. Whether you may play or keep a song is up to its source's terms and your local law.
 
@@ -55,7 +63,7 @@ It is built by [JitPack](https://jitpack.io/#nessli420/tonearm):
 
 ```kotlin
 repositories { maven("https://jitpack.io") }
-dependencies { implementation("com.github.nessli420:tonearm:0.1.1") }
+dependencies { implementation("com.github.nessli420:tonearm:0.2.0") }
 ```
 
 ## Build
