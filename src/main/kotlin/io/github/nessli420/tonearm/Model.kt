@@ -14,6 +14,7 @@ public data class Track(
     val durationSec: Int? = null,
     val artworkUrl: String? = null,
     val link: String? = null,
+    val plays: Long? = null,
 )
 
 public enum class Codec { AAC, OPUS, MP3, OTHER }
@@ -33,8 +34,17 @@ public data class AudioStream(
 /** Picture only; the sound is in [Streams.audio]. */
 public data class VideoStream(val url: String, val mimeType: String, val height: Int, val fps: Int, val kbps: Int? = null, val expiresAt: Long? = null)
 
-/** Both lists are best first, and [audio] is never empty. */
-public data class Streams(val audio: List<AudioStream>, val video: List<VideoStream> = emptyList())
+/** Both lists are best first, and [audio] is never empty. What is [live] has no end and can't be saved. */
+public data class Streams(val audio: List<AudioStream>, val video: List<VideoStream> = emptyList(), val live: Boolean = false)
+
+/** [age] is in the words of the language that was asked for, and [likes] is rounded the way the source shows it. */
+public data class Comment(val id: String, val author: String, val avatarUrl: String?, val text: String, val age: String, val likes: Long?)
+
+/** [next] gets the page after this one, null on the last. */
+public data class Comments(val comments: List<Comment>, val next: String?)
+
+/** What a page says about a song besides the song itself. [published] is a date such as 2009-10-24. */
+public data class Details(val description: String, val published: String?, val artworkUrl: String?)
 
 public enum class Reason {
     /** The song isn't there, or not anymore. */
@@ -45,7 +55,6 @@ public enum class Reason {
     PREVIEW,
     /** The source wants an account for this one, such as for an age limit. */
     SIGN_IN,
-    LIVE,
     /** The song is there, but the source gives no audio for it here. */
     NO_AUDIO,
     /** The source turned the request itself away: too many requests, or a bot check. Asking again right away makes it worse. */

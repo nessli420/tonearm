@@ -12,12 +12,17 @@ class YouTubeTest {
     private var visitors = 0
     private var silent = setOf<String>()
     private var player = playing()
+    private var comments = ""
+    private var script = "e03ac44d"
     private val bodies = mutableListOf<String>()
     private val site = Site { request ->
         val body = request.body.readUtf8()
         when (request.requestUrl!!.encodedPath) {
             "/youtubei/v1/visitor_id" -> """{"responseContext":{"visitorData":"visitor${++visitors}"}}"""
-            "/youtubei/v1/player" -> { bodies += body; if (silent.any { it in body }) 400 else player }
+            "/youtubei/v1/next" -> { bodies += body; comments }
+            "/iframe_api" -> """var u = "https:\/\/www.youtube.com\/s\/player\/${script}\/www-widgetapi";"""
+            "/s/player/$script/player_es6.vflset/en_US/base.js" -> "x".repeat(100_000) + ",signatureTimestamp:20802," + "y".repeat(3_000_000)
+            "/youtubei/v1/player" -> if ("\"WEB\"" in body) ABOUT else { bodies += body; if (silent.any { it in body }) 400 else player }
             "/youtubei/v1/search" -> if ("WEB_REMIX" in body) SONGS else VIDEOS
             else -> null
         }
@@ -62,7 +67,6 @@ class YouTubeTest {
         fun status(status: String, reason: String, details: String = "") = """{"playabilityStatus":{"status":"$status","reason":"$reason"}$details}"""
         mapOf(status("ERROR", "Video unavailable") to Reason.GONE, status("LOGIN_REQUIRED", "Sign in to confirm your age") to Reason.SIGN_IN,
             status("LOGIN_REQUIRED", "Sign in to confirm you're not a bot") to Reason.REFUSED, status("UNPLAYABLE", "No") to Reason.NO_AUDIO,
-            status("UNPLAYABLE", "No", ""","videoDetails":{"videoId":"$ID","isLive":true}""") to Reason.LIVE,
             status("OK", "", ""","videoDetails":{"videoId":"bbbbbbbbbbb"}""") to Reason.REFUSED,
             status("OK", "", ""","videoDetails":{"videoId":"$ID"}""") to Reason.NO_AUDIO,
         ).forEach { (answer, reason) -> player = answer; refusedWith(reason) { youtube.streams(ID) }; youtube.refused(ID) }
@@ -73,7 +77,52 @@ class YouTubeTest {
         assertEquals(listOf(Track(SourceId.YOUTUBE, ID, "Around", "One & Two", "Homework", 430, "https://img/a=w544-h544-l90", "${site.url}/watch?v=$ID"),
             Track(SourceId.YOUTUBE, "bbbbbbbbbbb", "Single", "Three", null, 61, null, "${site.url}/watch?v=bbbbbbbbbbb")), youtube.search("around"))
         val video = youtube.videos("around").single()
-        assertEquals(listOf(ID, "A Video", "Channel", 3723), listOf(video.id, video.title, video.artist, video.durationSec))
+        assertEquals(listOf(ID, "A Video", "Channel", 3723, 144_912_272L), listOf(video.id, video.title, video.artist, video.durationSec, video.plays))
+    }
+
+    @Test fun aLiveStreamIsAPlaylistWithoutAnEnd() {
+        player = """{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"$ID","isLive":true},"streamingData":{"hlsManifestUrl":"https://live/","adaptiveFormats":[{"mimeType":"audio/mp4","url":"https://part/"}]}}"""
+        assertEquals(Streams(listOf(AudioStream("https://live/", Codec.AAC, null, Delivery.HLS)), live = true), youtube.streams(ID))
+    }
+
+    @Test fun commentsComePageByPage() {
+        fun comment(id: String, text: String, likes: String) = """{"commentEntityPayload":{"properties":{"commentId":"$id","content":{"content":"$text"},"publishedTime":"vor 2 Tagen"},
+            "author":{"displayName":"@$id","avatarThumbnailUrl":"https://a/$id"},"toolbar":{$likes}}}"""
+        fun row(token: String) = """{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"$token"}}}}"""
+        comments = """{"onResponseReceivedEndpoints":[{"reloadContinuationItemsCommand":{"continuationItems":[{"commentsHeaderRenderer":{}}]}},
+            {"reloadContinuationItemsCommand":{"continuationItems":[{"commentThreadRenderer":{"replies":${row("replies")}}},${row("more")}]}}],
+            "mutations":[${comment("a", "Hi & bye", "\"likeCountNotliked\":\"226.160\"")},${comment("b", "", "")},${comment("c", "Second", "")}]}"""
+        val first = youtube.comments(ID, language = "de")!!
+        assertEquals(listOf(Comment("a", "@a", "https://a/a", "Hi & bye", "vor 2 Tagen", 226_160), Comment("c", "@c", "https://a/c", "Second", "vor 2 Tagen", 0)), first.comments)
+        assertEquals("more", first.next)
+        assertTrue("\"hl\":\"de\"" in bodies.last())
+        // what the site itself sends for this video
+        youtube.comments("dQw4w9WgXcQ")
+        assertTrue("Eg0SC2RRdzR3OVdnWGNRGAYyJSIRIgtkUXc0dzlXZ1hjUTAAeAJCEGNvbW1lbnRzLXNlY3Rpb24%3D" in com.google.gson.JsonParser.parseString(bodies.last()).string("continuation")!!)
+        comments = comments.replace("reloadContinuationItemsCommand", "appendContinuationItemsAction").replace(",${row("more")}", "")
+        assertEquals("the last page", null, youtube.comments(ID, "more")!!.next)
+        comments = """{"responseContext":{}}"""
+        assertEquals("turned off", null, youtube.comments(ID))
+        assertEquals(Comments(emptyList(), null), youtube.comments(ID, "more"))
+    }
+
+    @Test fun theDescriptionAndDateAreTold() =
+        assertEquals(Details("Provided to YouTube by X", "2009-10-24", "https://big"), youtube.details(ID))
+
+    @Test fun thePlayersNumberIsReadOnce() {
+        assertEquals(20802, youtube.signatureTimestamp())
+        youtube.signatureTimestamp()
+        val again = YouTube(OkHttpClient(), notes, site.url, site.url, site.url)
+        assertEquals(20802, again.signatureTimestamp())
+        assertEquals(listOf("/iframe_api", "/s/player/e03ac44d/player_es6.vflset/en_US/base.js", "/iframe_api"), site.asked)
+    }
+
+    @Test fun countsAreReadInManyLanguages() {
+        mapOf("433K" to 433_000L, "1.2M" to 1_200_000L, "679" to 679L, "226.160" to 226_160L, "283\u00a0K" to 283_000L, "1,5\u00a0M" to 1_500_000L, "127\u00a0k" to 127_000L,
+            "1.4\u00a0\u0932\u093e\u0916" to 140_000L, "71\u00a0\u0939\u091c\u093c\u093e\u0930" to 71_000L, "71\u00a0\u0939\u095b\u093e\u0930" to 71_000L, "295\u00a0rb" to 295_000L,
+            "7.8\u4e07" to 78_000L, "14\ub9cc" to 140_000L, "140\u00a0tys." to 140_000L, "230\u00a0mil" to 230_000L, "231\u00a0\u0442\u044b\u0441." to 231_000L, "130\u00a0B" to 130_000L,
+            "4.3\u00a0\u0644\u0627\u06a9\u06be" to 430_000L, "141\u00a0\u0623\u0644\u0641" to 141_000L, "3 things" to null, "" to null)
+            .forEach { (shown, number) -> assertEquals(shown, number, count(shown)) }
     }
 
     @Test fun addressesOfVideosAreKnown() {
@@ -85,6 +134,8 @@ class YouTubeTest {
 
     private companion object {
         const val ID = "aaaaaaaaaaa"
+        const val ABOUT = """{"playabilityStatus":{"status":"UNPLAYABLE"},"videoDetails":{"videoId":"$ID","shortDescription":"Provided to YouTube by X","thumbnail":{"thumbnails":[{"url":"https://small","height":90},{"url":"https://big","height":1080}]}},
+            "microformat":{"playerMicroformatRenderer":{"publishDate":"2009-10-24T23:57:33-07:00"}}}"""
         fun playing() = """{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"$ID","title":"A Title","author":"Somebody - Topic","lengthSeconds":"212"},"streamingData":{"adaptiveFormats":[
             {"mimeType":"video/mp4; codecs=\"avc1\"","height":360,"fps":30,"bitrate":500000,"url":"https://v360/"},{"mimeType":"video/mp4; codecs=\"avc1\"","height":1080,"fps":30,"url":"https://v1080/"},
             {"mimeType":"audio/webm; codecs=\"opus\"","audioQuality":"AUDIO_QUALITY_LOW","averageBitrate":50000,"url":"https://small/"},
@@ -99,7 +150,7 @@ class YouTubeTest {
             {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$title"}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[${about.split('|').joinToString(",") { """{"text":"$it"}""" }}]}}}]}}"""
         val SONGS = """{"contents":[${row(ID, "Around", "One| & |Two| • |Homework| • |7:10", """"thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://img/a=w60-h60-l90"}]}}},""")},
             ${row("bbbbbbbbbbb", "Single", "Three| • |1:01")},${row(ID, "Again", "One| • |7:10")},{"musicResponsiveListItemRenderer":{}}]}"""
-        const val VIDEOS = """{"contents":[{"videoRenderer":{"videoId":"$ID","title":{"runs":[{"text":"A Video"}]},"ownerText":{"runs":[{"text":"Channel"}]},"lengthText":{"simpleText":"1:02:03"}}},
+        const val VIDEOS = """{"contents":[{"videoRenderer":{"videoId":"$ID","title":{"runs":[{"text":"A Video"}]},"ownerText":{"runs":[{"text":"Channel"}]},"lengthText":{"simpleText":"1:02:03"},"viewCountText":{"simpleText":"144,912,272 views"}}},
             {"videoRenderer":{"videoId":"bbbbbbbbbbb","title":{"runs":[{"text":"Live now"}]}}}]}"""
     }
 }

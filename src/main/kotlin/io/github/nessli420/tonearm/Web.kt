@@ -8,6 +8,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 internal class Answer(val code: Int, val text: String)
@@ -24,6 +26,21 @@ internal class Web(http: OkHttpClient, private val source: SourceId) {
     fun text(request: Request): String = checked(answer(request))
 
     fun json(request: Request): JsonObject = parse(text(request))
+
+    /** Looks for [what] in a long answer and stops reading where it stands. */
+    fun find(request: Request, what: Regex, most: Long = 4L shl 20): MatchResult? {
+        http.newCall(request.newBuilder().header("User-Agent", BROWSER).build()).execute().use { response ->
+            if (!response.isSuccessful) checked(Answer(response.code, ""))
+            val source = response.body?.source() ?: return null
+            var size = 32L shl 10
+            while (true) {
+                val more = source.request(size)
+                what.find(source.buffer.snapshot().utf8())?.let { return it }
+                if (!more || size >= most) return null
+                size *= 2
+            }
+        }
+    }
 
     fun checked(answer: Answer): String = when (answer.code) {
         in 200..299 -> answer.text
@@ -83,6 +100,29 @@ internal fun unescapeHtml(text: String): String = text.replace(Regex("&(#x[0-9a-
             .takeIf(Character::isValidCodePoint)?.let { String(Character.toChars(it)) } ?: match.value
     }
 }
+
+/** "433K", "1,2 M", "226.160" or "4.3 लाख" as a number; null for a word this doesn't know. */
+internal fun count(shown: String): Long? {
+    val text = Normalizer.normalize(shown, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+    val number = text.trim().takeWhile { it.isDigit() || it in ".,' " }.trim()
+    val unit = text.trim().substring(text.trim().indexOf(number) + number.length).trim().trimEnd('.')
+    val digits = number.filter { it.isDigit() }.map { Character.digit(it, 10) }.joinToString("")
+    if (digits.isEmpty()) return null
+    // without a unit every mark only groups the digits
+    if (unit.isEmpty()) return digits.toLongOrNull()
+    val times = UNITS.entries.firstOrNull { unit in it.value }?.key ?: return null
+    val decimals = number.indexOfLast { !it.isDigit() }.let { if (it < 0) 0 else number.length - it - 1 }
+    return digits.toBigDecimal().movePointLeft(decimals).multiply(times.toBigDecimal()).toLong()
+}
+
+private val UNITS = mapOf(
+    1_000L to "k tys tsd rb тыс mil b n हज़ार ہزار ألف آلاف 천 千",
+    10_000L to "万 萬 만",
+    100_000L to "लाख لاکھ",
+    1_000_000L to "m mi mio mln mn jt tr млн مليون ملايين ملین",
+    10_000_000L to "करोड़ کروڑ",
+    100_000_000L to "億 亿 억",
+).mapValues { (_, words) -> Normalizer.normalize(words, Normalizer.Form.NFKC).split(' ').toSet() }
 
 /** The last answers, so reading a song and then its streams asks once. */
 internal class Recent<V : Any>(private val keepMs: Long, private val size: Int = 128, private val now: () -> Long = System::currentTimeMillis) {

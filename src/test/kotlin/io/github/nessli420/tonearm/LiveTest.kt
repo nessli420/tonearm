@@ -31,6 +31,12 @@ class LiveTest {
             println("$opened of ${found.size} open")
             opened == 0
         }.keys
+        val youtube = arm.source(SourceId.YOUTUBE) as YouTube
+        println(timed("comments") { youtube.comments("dQw4w9WgXcQ", language = "de") }?.let { "${it.comments.size}, first ${it.comments.first()}, second page ${youtube.comments("dQw4w9WgXcQ", it.next)?.comments?.size}" })
+        println("turned off: " + timed("comments") { youtube.comments("XqZsoesa55w") })
+        println(timed("details") { youtube.details("Jb6gcoR266U") })
+        println(timed("player number") { youtube.signatureTimestamp() })
+        println(timed("videos") { youtube.videos("daft punk around the world official music video", 3) })
         links.forEach { link -> println(timed(link.substringAfter("//").take(22)) { arm.track(link) }) }
         println(timed("all at once") { arm.search("lofi", 5) }?.let { r -> r.tracks.mapValues { it.value.size }.toString() + r.failures })
         assertTrue("nothing plays from $silent", silent.isEmpty())
