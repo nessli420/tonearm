@@ -52,7 +52,7 @@ If a link is turned away while playing, call `tonearm.refused(source, id)` and l
 ## What it leaves out
 
 - Songs that are only given out encrypted, which on SoundCloud are many of the major labels', and songs behind a subscription the account doesn't have. It never works around either.
-- YouTube videos that need an account, such as those with an age limit. YouTube answers a signed-in request with links that only its player script can unlock.
+- YouTube videos that need an account, such as those with an age limit. The YouTube clients that take a sign-in only give links that its player script has to unlock.
 - Playlists, and signing in: getting an account's token is up to the app.
 
 Apart from Audius, the sources have no public api for this. They can change at any time, and a lookup then fails with `UNREADABLE` or `REFUSED` until the library is updated. Whether you may play or keep a song is up to its source's terms and your local law.
