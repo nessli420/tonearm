@@ -55,7 +55,7 @@ It is built by [JitPack](https://jitpack.io/#nessli420/tonearm):
 
 ```kotlin
 repositories { maven("https://jitpack.io") }
-dependencies { implementation("com.github.nessli420:tonearm:0.1.0") }
+dependencies { implementation("com.github.nessli420:tonearm:0.1.1") }
 ```
 
 ## Build
