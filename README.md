@@ -4,7 +4,7 @@ A small Kotlin library that finds songs on several music sources and gives plain
 
 | Source | Audio | Requests for a song's link |
 |---|---|---|
-| YouTube and YouTube Music | Opus or AAC, about 130-160 kbps, and video without sound | 1 |
+| YouTube and YouTube Music | Opus or AAC, about 130-160 kbps, and video without sound; live streams as HLS | 1 |
 | SoundCloud | AAC, 160 kbps, as an HLS playlist | 1 after a search, otherwise 2 |
 | Bandcamp | MP3, 128 kbps | 1 |
 | Audius | MP3, 320 kbps | 0 after a search, otherwise 1 |
@@ -30,17 +30,33 @@ println("${best.codec} ${best.kbps} kbps ${best.delivery}: ${best.url}")
 
 Calls block, so make them from a background thread. They throw a `LookupException` with a `Reason` when a source won't give a song, such as `GONE`, `SIGN_IN` or `PROTECTED`, and another `IOException` when it can't be reached.
 
-Each source also works alone: `SoundCloud(okHttpClient).search("...")`.
+Each source also works alone: `SoundCloud(okHttpClient).search("...")`. `YouTube` can do more than the others:
+
+```kotlin
+val youtube = YouTube(okHttpClient)
+youtube.videos("around the world official video")   // what search leaves out: uploads that aren't songs
+youtube.comments(videoId, language = "de")          // page by page, null when they are turned off
+youtube.details(videoId)                            // description, date and the largest picture
+```
 
 If a link is turned away while playing, call `tonearm.refused(source, id)` and look the song up again. `tonearm.opens(stream)` tells beforehand whether a link plays.
 
 ## What it leaves out
 
 - Songs that are only given out encrypted, which on SoundCloud are many of the major labels', and songs behind a subscription. It never works around either.
-- YouTube videos that are live or need an account.
-- Playlists, comments and accounts.
+- YouTube videos that need an account, such as those with an age limit.
+- Playlists and accounts.
 
 Apart from Audius, the sources have no public api for this. They can change at any time, and a lookup then fails with `UNREADABLE` or `REFUSED` until the library is updated. Whether you may play or keep a song is up to its source's terms and your local law.
+
+## Add it to a project
+
+It is built by [JitPack](https://jitpack.io/#nessli420/tonearm):
+
+```kotlin
+repositories { maven("https://jitpack.io") }
+dependencies { implementation("com.github.nessli420:tonearm:0.1.0") }
+```
 
 ## Build
 
