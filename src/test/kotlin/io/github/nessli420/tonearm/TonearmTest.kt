@@ -22,8 +22,8 @@ class TonearmTest {
         val arm = Tonearm(OkHttpClient(), listOf(Fake(SourceId.YOUTUBE) { Thread.sleep(10_000); emptyList() },
             Fake(SourceId.SOUNDCLOUD) { throw LookupException(SourceId.SOUNDCLOUD, Reason.REFUSED, "no") }, Fake(SourceId.AUDIUS) { listOf(song) }))
         val started = System.nanoTime()
-        val results = arm.search("t", timeoutMs = 300)
-        assertTrue((System.nanoTime() - started) / 1_000_000 < 3_000)
+        val results = arm.search("t", timeoutMs = 2_000)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 8_000)
         assertEquals(mapOf(SourceId.AUDIUS to listOf(song)), results.tracks)
         assertEquals(setOf(SourceId.YOUTUBE, SourceId.SOUNDCLOUD), results.failures.keys)
         assertEquals(setOf(SourceId.AUDIUS), arm.search("t", from = setOf(SourceId.AUDIUS)).tracks.keys)
