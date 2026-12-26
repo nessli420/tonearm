@@ -134,11 +134,10 @@ public class YouTube internal constructor(http: OkHttpClient, private val memory
         if (!VIDEO_ID.matches(videoId)) web.fail(Reason.GONE, "not a video id")
         players.get(videoId)?.let { return it }
         val known = visitor.get()
-        // some visitors never get an answer, so one that doesn't is replaced once
-        val (asked, answer) = ask(videoId, known)?.let { known to it } ?: visitor.replace(known).let { it to (ask(videoId, it) ?: web.fail(Reason.REFUSED, "no answer")) }
-        val shown = answer.obj("videoDetails").string("videoId")
-        // a client that youtube turned away gets another video, which says so
-        if (shown != null && shown != videoId) web.fail(Reason.REFUSED, "answered with another video")
+        // some visitors never get an answer or are taken for a bot, so one that is turned away is replaced once
+        val (asked, answer) = ask(videoId, known)?.takeUnless { turnedAway(it, videoId) }?.let { known to it }
+            ?: visitor.replace(known).let { it to (ask(videoId, it) ?: web.fail(Reason.REFUSED, "no answer")) }
+        if (answeredAnother(answer, videoId)) web.fail(Reason.REFUSED, "answered with another video")
         answer.addProperty(ASKED_AS, asked)
         if (answer.obj("playabilityStatus").string("status") == "OK") players.put(videoId, answer)
         return answer
@@ -149,6 +148,12 @@ public class YouTube internal constructor(http: OkHttpClient, private val memory
         if (answer.code == 400) return null
         return web.parse(web.checked(answer)).takeIf { it.has("playabilityStatus") }
     }
+
+    // a client that youtube turned away can get another video, which says so
+    private fun answeredAnother(player: JsonObject, videoId: String) = player.obj("videoDetails").string("videoId").let { it != null && it != videoId }
+
+    private fun turnedAway(player: JsonObject, videoId: String) = answeredAnother(player, videoId) ||
+        player.obj("playabilityStatus").let { it.string("status") == "LOGIN_REQUIRED" && "bot" in it.string("reason").orEmpty() }
 
     private fun refusal(player: JsonObject): Nothing {
         val status = player.obj("playabilityStatus")

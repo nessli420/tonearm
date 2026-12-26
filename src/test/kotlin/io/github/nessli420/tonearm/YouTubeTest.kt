@@ -11,6 +11,7 @@ import org.junit.Test
 class YouTubeTest {
     private var visitors = 0
     private var silent = setOf<String>()
+    private var distrusted: Pair<String, String>? = null
     private var player = playing()
     private var comments = ""
     private var script = "e03ac44d"
@@ -22,7 +23,7 @@ class YouTubeTest {
             "/youtubei/v1/next" -> { bodies += body; comments }
             "/iframe_api" -> """var u = "https:\/\/www.youtube.com\/s\/player\/${script}\/www-widgetapi";"""
             "/s/player/$script/player_es6.vflset/en_US/base.js" -> "x".repeat(100_000) + ",signatureTimestamp:20802," + "y".repeat(3_000_000)
-            "/youtubei/v1/player" -> if ("\"WEB\"" in body) ABOUT else { bodies += body; if (silent.any { it in body }) 400 else player }
+            "/youtubei/v1/player" -> if ("\"WEB\"" in body) ABOUT else { bodies += body; if (silent.any { it in body }) 400 else distrusted?.takeIf { it.first in body }?.second ?: player }
             "/youtubei/v1/search" -> if ("WEB_REMIX" in body) SONGS else VIDEOS
             else -> null
         }
@@ -54,6 +55,16 @@ class YouTubeTest {
         silent = setOf("visitor")
         refusedWith(Reason.REFUSED) { youtube.streams("bbbbbbbbbbb") }
         assertEquals(3, visitors)
+    }
+
+    @Test fun aVisitorTakenForABotIsReplacedToo() {
+        distrusted = "visitor1" to """{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm you're not a bot"}}"""
+        youtube.streams(ID)
+        distrusted = "visitor2" to playing("ccccccccccc")
+        youtube.streams("bbbbbbbbbbb".also { player = playing(it) })
+        assertEquals(3, visitors)
+        youtube.streams("bbbbbbbbbbb")
+        assertEquals("the one that is trusted stays", 3, visitors)
     }
 
     @Test fun aRefusedLinkIsLookedUpAgainAsSomeoneElse() {
@@ -136,7 +147,7 @@ class YouTubeTest {
         const val ID = "aaaaaaaaaaa"
         const val ABOUT = """{"playabilityStatus":{"status":"UNPLAYABLE"},"videoDetails":{"videoId":"$ID","shortDescription":"Provided to YouTube by X","thumbnail":{"thumbnails":[{"url":"https://small","height":90},{"url":"https://big","height":1080}]}},
             "microformat":{"playerMicroformatRenderer":{"publishDate":"2009-10-24T23:57:33-07:00"}}}"""
-        fun playing() = """{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"$ID","title":"A Title","author":"Somebody - Topic","lengthSeconds":"212"},"streamingData":{"adaptiveFormats":[
+        fun playing(id: String = ID) = """{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"$id","title":"A Title","author":"Somebody - Topic","lengthSeconds":"212"},"streamingData":{"adaptiveFormats":[
             {"mimeType":"video/mp4; codecs=\"avc1\"","height":360,"fps":30,"bitrate":500000,"url":"https://v360/"},{"mimeType":"video/mp4; codecs=\"avc1\"","height":1080,"fps":30,"url":"https://v1080/"},
             {"mimeType":"audio/webm; codecs=\"opus\"","audioQuality":"AUDIO_QUALITY_LOW","averageBitrate":50000,"url":"https://small/"},
             {"mimeType":"audio/webm; codecs=\"opus\"","audioQuality":"AUDIO_QUALITY_MEDIUM","averageBitrate":150000,"url":"https://dub/","audioTrack":{"audioIsDefault":false}},
