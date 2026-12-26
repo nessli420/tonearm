@@ -133,10 +133,16 @@ public class YouTube internal constructor(http: OkHttpClient, private val memory
     private fun player(videoId: String): JsonObject {
         if (!VIDEO_ID.matches(videoId)) web.fail(Reason.GONE, "not a video id")
         players.get(videoId)?.let { return it }
-        val known = visitor.get()
-        // some visitors never get an answer or are taken for a bot, so one that is turned away is replaced once
-        val (asked, answer) = ask(videoId, known)?.takeUnless { turnedAway(it, videoId) }?.let { known to it }
-            ?: visitor.replace(known).let { it to (ask(videoId, it) ?: web.fail(Reason.REFUSED, "no answer")) }
+        var asked = visitor.get()
+        var found = ask(videoId, asked)
+        var replaced = 0
+        // about one new visitor in six never gets an answer, and one can be taken for a bot, where another rarely helps twice
+        while (if (found == null) replaced < 3 else replaced < 1 && turnedAway(found, videoId)) {
+            asked = visitor.replace(asked)
+            found = ask(videoId, asked)
+            replaced++
+        }
+        val answer = found ?: web.fail(Reason.REFUSED, "no answer")
         if (answeredAnother(answer, videoId)) web.fail(Reason.REFUSED, "answered with another video")
         answer.addProperty(ASKED_AS, asked)
         if (answer.obj("playabilityStatus").string("status") == "OK") players.put(videoId, answer)

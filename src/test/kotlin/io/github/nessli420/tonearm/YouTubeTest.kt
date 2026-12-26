@@ -48,13 +48,13 @@ class YouTubeTest {
         assertEquals("a new start uses the kept visitor", 1, visitors)
     }
 
-    @Test fun aVisitorWithoutAnAnswerIsReplacedOnce() {
-        silent = setOf("visitor1")
+    @Test fun aVisitorWithoutAnAnswerIsReplacedUntilThreeOthersGotNoneEither() {
+        silent = setOf("visitor1", "visitor2")
         youtube.streams(ID)
-        assertEquals(2, visitors)
+        assertEquals(3, visitors)
         silent = setOf("visitor")
         refusedWith(Reason.REFUSED) { youtube.streams("bbbbbbbbbbb") }
-        assertEquals(3, visitors)
+        assertEquals(6, visitors)
     }
 
     @Test fun aVisitorTakenForABotIsReplacedToo() {
