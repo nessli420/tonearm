@@ -10,10 +10,13 @@ import okhttp3.Request
 /**
  * SoundCloud's web api, with the client id its page gives every visitor. A search already tells where each song's streams are,
  * so a song that was just found takes one more request. Songs that are only given out encrypted, or as a preview, are left alone.
+ *
+ * With an [account], the oauth token of someone who signed in, it asks as them and gets the songs their subscription plays in
+ * full. The token is read for every request, goes to SoundCloud's api alone and is never kept; null asks as a guest.
  */
-public class SoundCloud internal constructor(http: OkHttpClient, memory: Memory?, private val api: HttpUrl, private val site: String) : Source {
-    @JvmOverloads public constructor(http: OkHttpClient, memory: Memory? = null) :
-        this(http, memory, "https://api-v2.soundcloud.com".toHttpUrl(), "https://soundcloud.com")
+public class SoundCloud internal constructor(http: OkHttpClient, memory: Memory?, private val account: () -> String?, private val api: HttpUrl, private val site: String) : Source {
+    @JvmOverloads public constructor(http: OkHttpClient, memory: Memory? = null, account: () -> String? = { null }) :
+        this(http, memory, account, "https://api-v2.soundcloud.com".toHttpUrl(), "https://soundcloud.com")
 
     override val id: SourceId get() = SourceId.SOUNDCLOUD
     private val web = Web(http, id)
@@ -45,7 +48,7 @@ public class SoundCloud internal constructor(http: OkHttpClient, memory: Memory?
 
     override fun streams(id: String): Streams {
         if (!SONG_ID.matches(id)) web.fail(Reason.GONE, "not a song id")
-        val known = songs.get(id) ?: return open(look(id))
+        val known = songs.get(kept(id)) ?: return open(look(id))
         return try { open(known) } catch (e: LookupException) {
             // what the search told can be too old by now
             if (e.reason != Reason.GONE && e.reason != Reason.REFUSED) throw e
@@ -53,14 +56,17 @@ public class SoundCloud internal constructor(http: OkHttpClient, memory: Memory?
         }
     }
 
-    override fun refused(id: String) { songs.remove(id) }
+    override fun refused(id: String) { songs.remove(kept(id)) }
+
+    // a guest is told of a preview where a subscriber gets the song, so what one was told isn't for the other
+    private fun kept(id: String) = "$id ${account()?.hashCode()}"
 
     private fun look(id: String): JsonObject =
         ask(api.newBuilder().addPathSegment("tracks").addPathSegment(id).build()).also { read(it) }
 
     private fun read(song: JsonObject): Track? {
         val id = song.string("id")?.takeIf { song.string("kind") == "track" && SONG_ID.matches(it) } ?: return null
-        songs.put(id, song)
+        songs.put(kept(id), song)
         val about = song.obj("publisher_metadata")
         return Track(this.id, id, song.string("title").orEmpty(), about.string("artist") ?: song.obj("user").string("username").orEmpty(), about.string("album_title"),
             (song.number("full_duration") ?: song.number("duration"))?.let { (it / 1000).toInt() },
@@ -120,7 +126,8 @@ public class SoundCloud internal constructor(http: OkHttpClient, memory: Memory?
     }
 
     private fun request(url: HttpUrl, client: String) = Request.Builder().url(url.newBuilder().setQueryParameter("client_id", client).build())
-        .header("Accept", "application/json").header("Origin", site).header("Referer", "$site/").build()
+        .header("Accept", "application/json").header("Origin", site).header("Referer", "$site/")
+        .apply { account()?.ifBlank { null }?.let { header("Authorization", "OAuth $it") } }.build()
 
     private companion object {
         val SONG_ID = Regex("\\d{1,19}")

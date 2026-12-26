@@ -13,8 +13,10 @@ class SoundCloudTest {
     private var media = listOf("aac_96k/hls", "aac_160k/hls", "abr_sq/hls")
     private var policy = "ALLOW"
     private var stale = false
+    private var token: String? = null
     private val site = Site { request ->
         val url = request.requestUrl!!
+        val policy = if (request.getHeader("Authorization") == "OAuth subscriber") "ALLOW" else policy
         fun song() = """{"kind":"track","id":7,"title":"A Song","duration":30000,"full_duration":212900,"policy":"$policy","track_authorization":"${if (stale) "old" else "auth"}",
             "permalink_url":"https://soundcloud.com/someone/a-song","artwork_url":"https://img/x-large.jpg","user":{"username":"uploader"},"publisher_metadata":{"artist":"Somebody"},
             "media":{"transcodings":[${media.joinToString(",") { val (preset, protocol) = it.split('/')
@@ -31,7 +33,7 @@ class SoundCloudTest {
         }
     }
     private val notes = Notes()
-    private val soundcloud = SoundCloud(OkHttpClient(), notes, site.url.toHttpUrl(), site.url)
+    private val soundcloud = SoundCloud(OkHttpClient(), notes, { token }, site.url.toHttpUrl(), site.url)
     @After fun close() = site.close()
 
     @Test fun aFoundSongTakesOneMoreRequestForItsBestStream() {
@@ -78,6 +80,17 @@ class SoundCloudTest {
         refusedWith(Reason.PREVIEW) { soundcloud.streams("7") }
         assertFalse("no stream was asked for", site.asked.any { it.startsWith("/media") })
         refusedWith(Reason.GONE) { soundcloud.streams("9") }
+    }
+
+    @Test fun aSubscriberGetsWhatAGuestOnlyHearsAPreviewOf() {
+        policy = "SNIP"
+        soundcloud.search("a song")
+        refusedWith(Reason.PREVIEW) { soundcloud.streams("7") }
+        token = "subscriber"
+        assertEquals("https://media/aac_160k?expires=2000", soundcloud.streams("7").audio.single().url)
+        token = "someone without a subscription"
+        refusedWith(Reason.PREVIEW) { soundcloud.streams("7") }
+        assertFalse("the token isn't kept", notes.kept.values.any { "subscri" in it })
     }
 
     @Test fun addressesOfSongsAreKnown() {
