@@ -51,7 +51,7 @@ class OtherSourcesTest {
     }
 
     @Test fun audius() = Site { request ->
-        fun song(id: String, more: String = "") = """{"id":"$id","title":"A Song","duration":226,"permalink":"/somebody/a-song","user":{"name":"Somebody"},"stream":{"url":"https://media/$id"}$more}"""
+        fun song(id: String, more: String = "") = """{"id":"$id","title":"A Song","duration":226,"permalink":"/somebody/a-song","user":{"name":"Somebody"},"stream":{"url":"https://media/$id?s=1","mirrors":["https://copy","http://plain",null]}$more}"""
         when (request.requestUrl!!.encodedPath) {
             "/v1/tracks/search" -> """{"data":[${song("aa")},${song("bb", ""","access":{"stream":false}""")}]}"""
             "/v1/resolve", "/v1/tracks/aa" -> """{"data":${song("aa")}}"""
@@ -62,7 +62,7 @@ class OtherSourcesTest {
     }.use { site ->
         val audius = Audius(http, site.url.toHttpUrl())
         assertEquals(listOf(Track(SourceId.AUDIUS, "aa", "A Song", "Somebody", null, 226, null, "https://audius.co/somebody/a-song")), audius.search("a song"))
-        assertEquals(listOf("https://media/aa", "${site.url}/v1/tracks/aa/stream"), audius.streams("aa").audio.map { it.url })
+        assertEquals(listOf("https://media/aa?s=1", "https://copy/aa?s=1", "${site.url}/v1/tracks/aa/stream"), audius.streams("aa").audio.map { it.url })
         assertEquals("the search already brought the link", listOf("/v1/tracks/search"), site.asked)
         audius.refused("aa")
         audius.streams("aa")

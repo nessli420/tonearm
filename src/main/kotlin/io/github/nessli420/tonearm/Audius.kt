@@ -3,6 +3,7 @@ package io.github.nessli420.tonearm
 import com.google.gson.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
 /** Audius' public api: mp3 at 320 kbps. A search already brings the link of each song's file, so playing one of them asks nothing more. */
@@ -29,9 +30,14 @@ public class Audius internal constructor(http: OkHttpClient, private val api: Ht
         if (!SONG_ID.matches(id)) web.fail(Reason.GONE, "not a song id")
         val song = songs.get(id) ?: web.json(get(at("tracks/$id").build().toString())).obj("data") ?: web.fail(Reason.UNREADABLE, "no song in the answer")
         refusal(song)?.let { (reason, why) -> web.fail(reason, why) }
-        // the server that has the file, then the address that looks one up at the time of playing
-        val links = listOfNotNull(song.obj("stream").string("url"), at("tracks/$id/stream").build().toString())
-        return Streams(links.map { AudioStream(it, Codec.MP3, 320) })
+        // servers drop out now and then, so the ones that have a copy come next, and last the address that looks one up at the time of playing
+        val file = song.obj("stream").string("url")?.toHttpUrlOrNull()
+        val copies = song.obj("stream").array("mirrors").mapNotNull { mirror ->
+            val server = mirror.takeIf { it.isJsonPrimitive }?.asString?.toHttpUrlOrNull()?.takeIf { it.isHttps } ?: return@mapNotNull null
+            file?.newBuilder()?.scheme("https")?.host(server.host)?.port(server.port)?.build()
+        }
+        val links = (listOfNotNull(file) + copies + at("tracks/$id/stream").build()).distinct()
+        return Streams(links.map { AudioStream(it.toString(), Codec.MP3, 320) })
     }
 
     override fun refused(id: String) { songs.remove(id) }
