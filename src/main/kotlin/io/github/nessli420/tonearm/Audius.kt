@@ -52,7 +52,8 @@ public class Audius internal constructor(http: OkHttpClient, private val api: Ht
     private fun read(song: JsonObject?): Track? = song.string("id")?.takeIf { song.obj("user") != null && song.string("title") != null }?.let {
         songs.put(it, song!!)
         Track(id, it, song.string("title").orEmpty(), song.obj("user").string("name").orEmpty(), null, song.number("duration")?.toInt(),
-            song.obj("artwork").string("480x480"), song.string("permalink")?.let { path -> "https://audius.co$path" })
+            song.obj("artwork").string("480x480"), song.string("permalink")?.let { path -> "https://audius.co$path" },
+            verified = song.obj("user").flag("is_verified") == true)
     }
 
     private fun at(path: String) = api.newBuilder().addPathSegment("v1").addPathSegments(path)

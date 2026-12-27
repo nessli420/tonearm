@@ -18,7 +18,7 @@ Add JitPack and the library to your Gradle build:
 
 ```kotlin
 repositories { maven("https://jitpack.io") }
-dependencies { implementation("com.github.nessli420:tonearm:0.2.0") }
+dependencies { implementation("com.github.nessli420:tonearm:0.3.0") }
 ```
 
 ## Find and play a song

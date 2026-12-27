@@ -54,7 +54,8 @@ class OtherSourcesTest {
         fun song(id: String, more: String = "") = """{"id":"$id","title":"A Song","duration":226,"permalink":"/somebody/a-song","user":{"name":"Somebody"},"stream":{"url":"https://media/$id?s=1","mirrors":["https://copy","http://plain",null]}$more}"""
         when (request.requestUrl!!.encodedPath) {
             "/v1/tracks/search" -> """{"data":[${song("aa")},${song("bb", ""","access":{"stream":false}""")}]}"""
-            "/v1/resolve", "/v1/tracks/aa" -> """{"data":${song("aa")}}"""
+            "/v1/resolve" -> """{"data":${song("aa").replace("\"Somebody\"", "\"Somebody\",\"is_verified\":true")}}"""
+            "/v1/tracks/aa" -> """{"data":${song("aa")}}"""
             "/v1/tracks/bb" -> """{"data":${song("bb", ""","access":{"stream":false}""")}}"""
             "/v1/tracks/cc" -> """{"data":${song("cc", ""","is_delete":true""")}}"""
             else -> null
@@ -70,7 +71,8 @@ class OtherSourcesTest {
         refusedWith(Reason.SIGN_IN) { audius.streams("bb") }
         refusedWith(Reason.GONE) { audius.streams("cc") }
         refusedWith(Reason.GONE) { audius.streams("dd") }
-        assertEquals("aa", audius.track("https://audius.co/somebody/a-song".toHttpUrl()).id)
+        val known = audius.track("https://audius.co/somebody/a-song".toHttpUrl())
+        assertEquals("aa" to true, known.id to known.verified)
         assertFalse(audius.owns("https://audius.co/somebody/playlists".toHttpUrl()))
     }
 

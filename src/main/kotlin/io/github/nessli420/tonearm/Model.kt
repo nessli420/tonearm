@@ -4,7 +4,8 @@ import java.io.IOException
 
 public enum class SourceId { YOUTUBE, SOUNDCLOUD, BANDCAMP, AUDIUS, FREE_MUSIC_ARCHIVE }
 
-/** A song on one source. [id] is what [Source.streams] takes; fields a source doesn't tell are null. */
+/** A song on one source. [id] is what [Source.streams] takes; fields a source doesn't tell are null.
+ * [verified] is true when the source vouches that [artist] uploaded it, which only Audius does. */
 public data class Track(
     val source: SourceId,
     val id: String,
@@ -15,6 +16,7 @@ public data class Track(
     val artworkUrl: String? = null,
     val link: String? = null,
     val plays: Long? = null,
+    val verified: Boolean = false,
 )
 
 public enum class Codec { AAC, OPUS, MP3, OTHER }
